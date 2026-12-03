@@ -265,13 +265,15 @@
             <h2 id="pw-h">RF power conversion</h2>
             <p class="what">Convert between dBm, dBW, watts, and voltage.</p>
             <div class="tool-fields three">
+              <!-- dBm and dBW can be negative. They leave out inputmode="decimal" on purpose:
+                   the iPhone decimal keypad has no minus key. -->
               <div class="field">
                 <label for="pw-dbm">Power (dBm)</label>
-                <input id="pw-dbm" type="number" inputmode="decimal" step="any" value="0">
+                <input id="pw-dbm" type="number" step="any" value="0">
               </div>
               <div class="field">
                 <label for="pw-dbw">Power (dBW)</label>
-                <input id="pw-dbw" type="number" inputmode="decimal" step="any" value="-30">
+                <input id="pw-dbw" type="number" step="any" value="-30">
               </div>
               <div class="field">
                 <label for="pw-mw">Power (mW)</label>

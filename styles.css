@@ -412,7 +412,7 @@ p { margin: 0; }
 .seg button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
 .field select, .field input {
   font: inherit;
-  font-size: 0.97rem;
+  font-size: 1rem;               /* 16px. iPhones zoom the page when a tapped field has smaller text. */
   width: 100%;
   padding: 10px 12px;
   border: 1px solid #9aa8bc;
