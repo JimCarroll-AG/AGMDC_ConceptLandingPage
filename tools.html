@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>RF Engineering Tools: Noise Temperature, VSWR, Waveguide, Power | AGMDC</title>
-  <meta name="description" content="Free RF engineering tools from AGMDC: noise temperature to noise figure, return loss to VSWR, rectangular waveguide sizes, and RF power unit conversion.">
+  <meta name="description" content="Free RF engineering tools from AGMDC: noise temperature to noise figure, return loss to VSWR, rectangular waveguide sizes with phase delay length, and RF power unit conversion.">
   <link rel="canonical" href="https://jimcarroll-ag.github.io/AGMDC_ConceptLandingPage/tools.html">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,6 +35,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 16px 18px;
       margin-top: 22px;
+      align-items: end;              /* keeps inputs level when one label wraps */
     }
     .tool-fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .tool-fields .wide { grid-column: 1 / -1; }
@@ -62,6 +63,18 @@
     .tool-msg { min-height: 1.5em; margin-top: 10px; font-size: 0.9rem; font-weight: 500; color: #a3262c; }
     .tool-note { margin-top: auto; padding-top: 14px; font-size: 0.88rem; color: var(--muted); }
     .tool-note .formula { color: var(--ink); font-variant-numeric: tabular-nums; }
+    /* A second calculation inside one tool card (the waveguide delay length). */
+    .tool-sub {
+      margin-top: 26px;
+      padding-top: 20px;
+      border-top: 1px solid #c3cee0;
+      font-family: var(--serif);
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+    .tool-sub + .what { margin-top: 6px; }
+    .tool-sub ~ .tool-fields { margin-top: 16px; }
+    .tool-out.plain { border-top: 0; padding-top: 0; margin-top: 18px; }
 
     .ref-grid {
       display: grid;
@@ -184,7 +197,7 @@
 
           <section class="tool" id="waveguide" aria-labelledby="wg-h">
             <h2 id="wg-h">Rectangular waveguide sizes</h2>
-            <p class="what">Pick a WR size to see its inside dimensions and usable frequency range.</p>
+            <p class="what">Pick a WR size to see its inside dimensions and usable frequency range, then find the length of guide that gives a set phase delay.</p>
             <div class="tool-fields">
               <div class="field wide">
                 <label for="wg-size">Waveguide size</label>
@@ -219,7 +232,33 @@
               <div><dt>Inside dimensions (mm)</dt><dd id="wg-mm">10.668 &times; 4.318</dd></div>
               <div class="wide"><dt>AGMDC parts in this range</dt><dd class="links" id="wg-parts"><a href="products.html?band=K">K band parts</a></dd></div>
             </dl>
-            <p class="tool-note">The WR number is the broad wall width in hundredths of an inch. Cutoff is for the TE<sub>10</sub> mode in an air-filled guide.</p>
+
+            <!-- Phase delay length. Uses the size picked above. Type a phase to get
+                 a length, or type a length to get its phase. The math is in
+                 section 3 of the script at the bottom of this file. -->
+            <h3 class="tool-sub" id="wg-delay-h">Phase delay length</h3>
+            <p class="what">Enter a frequency and a phase delay to get the length of guide, or enter a length to get its phase.</p>
+            <div class="tool-fields three">
+              <div class="field">
+                <label for="wg-freq">Frequency (GHz)</label>
+                <input id="wg-freq" type="number" inputmode="decimal" min="0" step="any" value="22.25">
+              </div>
+              <div class="field">
+                <label for="wg-phase">Phase delay (deg)</label>
+                <input id="wg-phase" type="number" inputmode="decimal" min="0" step="any" value="90">
+              </div>
+              <div class="field">
+                <label for="wg-len">Length (mm)</label>
+                <input id="wg-len" type="number" inputmode="decimal" min="0" step="any" value="4.344">
+              </div>
+            </div>
+            <dl class="tool-out plain" aria-live="polite">
+              <div><dt>Guide wavelength &lambda;<sub>g</sub></dt><dd id="wg-lg">17.377 mm</dd></div>
+              <div><dt>Free-space &lambda;<sub>0</sub></dt><dd id="wg-l0">13.474 mm</dd></div>
+              <div><dt>Length (in)</dt><dd id="wg-len-in">0.1710</dd></div>
+            </dl>
+            <p class="tool-msg" id="wg-msg" role="status"></p>
+            <p class="tool-note"><span class="formula">&lambda;<sub>g</sub> = &lambda;<sub>0</sub> / &radic;(1 &minus; (f<sub>c</sub> / f)<sup>2</sup>) &nbsp; L = (&phi; / 360) &times; &lambda;<sub>g</sub></span><br>The WR number is the broad wall width in hundredths of an inch. Cutoff and guide wavelength are for the TE<sub>10</sub> mode in an ideal air-filled guide.</p>
           </section>
 
           <section class="tool" id="power" aria-labelledby="pw-h">
@@ -536,8 +575,97 @@
         out.appendChild(document.createTextNode("."));
       }
     }
-    wgSelect.addEventListener("change", showWaveguide);
+    /* ---------- 3b. Waveguide phase delay length ----------
+       TE10 mode in an air-filled rectangular guide of broad wall width a:
+         cutoff            fc = c / (2a)
+         free-space        lambda0 = c / f
+         guide wavelength  lambdaG = lambda0 / sqrt(1 - (fc / f)^2)
+         length            L = (phase / 360) x lambdaG
+       The broad wall width and usable range are read from the reference table. */
+    const C_MM_GHZ = 299.792458;                  // speed of light in mm x GHz
+    const wgFreq = $("wg-freq"), wgPhase = $("wg-phase"), wgLen = $("wg-len");
+    let wgDriver = "phase";                       // which field the user typed last: "phase" or "len"
+
+    function wgNumbers() {
+      const row = document.getElementById("wg-" + wgSelect.value);
+      const a = parseFloat(row.cells[2].textContent);            // broad wall, mm
+      const range = row.cells[3].textContent.split("to").map(parseFloat);
+      return { a: a, fc: C_MM_GHZ / (2 * a), lo: range[0], hi: range[1] };
+    }
+    function fix(x, places) { return String(Number(x.toFixed(places))); }
+    function readField(el) {
+      const raw = el.value.trim();
+      return raw === "" ? NaN : Number(raw);
+    }
+
+    function showDelay() {
+      const g = wgNumbers();
+      const f = readField(wgFreq);
+      const msg = $("wg-msg");
+      const blank = function (text) {
+        $("wg-lg").textContent = "–";
+        $("wg-l0").textContent = Number.isFinite(f) && f > 0 ? fix(C_MM_GHZ / f, 3) + " mm" : "–";
+        $("wg-len-in").textContent = "–";
+        (wgDriver === "len" ? wgPhase : wgLen).value = "";
+        msg.textContent = text;
+      };
+
+      if (!Number.isFinite(f) || f <= 0) { blank("Enter a frequency above 0 GHz."); return; }
+      if (f <= g.fc) {
+        blank(wgSelect.value + " does not propagate at " + tidy(f) + " GHz. Its cutoff is " + fix(g.fc, 2) + " GHz.");
+        return;
+      }
+
+      const lambda0 = C_MM_GHZ / f;
+      const lambdaG = lambda0 / Math.sqrt(1 - (g.fc / f) * (g.fc / f));
+      $("wg-l0").textContent = fix(lambda0, 3) + " mm";
+      $("wg-lg").textContent = fix(lambdaG, 3) + " mm";
+
+      let lengthMm;
+      if (wgDriver === "len") {
+        lengthMm = readField(wgLen);
+        if (!Number.isFinite(lengthMm) || lengthMm < 0) {
+          wgPhase.value = "";
+          $("wg-len-in").textContent = "–";
+          msg.textContent = "Enter a length of 0 mm or more.";
+          return;
+        }
+        wgPhase.value = fix(360 * lengthMm / lambdaG, 2);
+      } else {
+        const phase = readField(wgPhase);
+        if (!Number.isFinite(phase) || phase < 0) {
+          wgLen.value = "";
+          $("wg-len-in").textContent = "–";
+          msg.textContent = "Enter a phase delay of 0 degrees or more.";
+          return;
+        }
+        lengthMm = phase / 360 * lambdaG;
+        wgLen.value = fix(lengthMm, 3);
+      }
+      $("wg-len-in").textContent = (lengthMm / 25.4).toFixed(4);
+
+      msg.textContent = f < g.lo || f > g.hi
+        ? tidy(f) + " GHz is outside the usable range of " + wgSelect.value + ". The result assumes the TE10 mode only."
+        : "";
+    }
+
+    wgFreq.addEventListener("input", showDelay);
+    wgPhase.addEventListener("input", function () { wgDriver = "phase"; showDelay(); });
+    wgLen.addEventListener("input", function () { wgDriver = "len"; showDelay(); });
+
+    wgSelect.addEventListener("change", function () {
+      showWaveguide();
+      /* Keep the frequency if the new size can use it. Otherwise move to mid-band. */
+      const g = wgNumbers();
+      const f = readField(wgFreq);
+      if (!Number.isFinite(f) || f < g.lo || f > g.hi) {
+        wgFreq.value = String(Number(((g.lo + g.hi) / 2).toPrecision(4)));
+      }
+      wgDriver = "phase";                         // a new size keeps the phase and recalculates the length
+      showDelay();
+    });
     showWaveguide();
+    showDelay();
 
     /* ---------- 4. RF power (base: watts) ---------- */
     const zSelect = $("pw-z");
